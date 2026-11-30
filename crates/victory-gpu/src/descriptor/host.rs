@@ -3075,6 +3075,9 @@ impl HostHeap {
     }
 
     pub(crate) fn stand_in(&self, to: u32, from: u32) -> bool {
+        if stand_in_mode() == 0 {
+            return false;
+        }
         if to >= self.count || from >= self.count || self.sampler {
             return false;
         }
@@ -3099,12 +3102,16 @@ impl HostHeap {
         if self.made.get(to).unwrap_or(0) != 0 {
             return false;
         }
-        let Some(kept) = make_descriptor(&old, self.at(to), None, true) else {
-            return false;
-        };
+        // Recreate from the old view in a CPU-only staging heap. Do not copy
+        // from the shader-visible heap: D3D12 forbids it as a copy source.
+        let kept = make_descriptor(&old, self.at(to), self.twin(to), true);
+        if kept.is_none() {
+            null_for(&old, self.at(to));
+        }
         self.put(to);
+        self.twin_made(to, kept.is_some() && twinned(&old));
         self.made.set(to, shown);
-        self.keep(to, kept);
+        self.keep(to, kept.flatten());
         true
     }
 
@@ -5000,6 +5007,15 @@ fn kin(old: &View, new: &View) -> Kin {
         (a, b) if a == b => Kin::Other,
         _ => Kin::None,
     }
+}
+
+/// `VICTORY_STAND_IN`: unset = enabled; `0` = never make a stand-in.
+fn stand_in_mode() -> u8 {
+    static MODE: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+    *MODE.get_or_init(|| match std::env::var("VICTORY_STAND_IN").as_deref() {
+        Ok("0") => 0,
+        _ => 1,
+    })
 }
 
 /// Which texture a slot that is written with a view of another goes on
