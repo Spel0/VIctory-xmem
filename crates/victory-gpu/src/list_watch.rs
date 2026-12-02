@@ -92,10 +92,6 @@ struct Event {
     thread: [u8; 24],
 }
 
-pub(crate) fn on() -> bool {
-    ACTIVE.load(Ordering::Relaxed)
-}
-
 /// Something of ours reached title memory `[at, at + len)`: kept (and told
 /// when it reached the table's bytes) if that is in the table's pages.
 #[inline]
@@ -452,9 +448,9 @@ const KIND_NAMES: [&str; KINDS] = [
 
 fn page_state(at: usize) -> String {
     format!(
-        "{at:#x}: lazy {:?}, {}",
+        "{at:#x}: lazy {:?}, on card {}",
         crate::um::lazy::state(at),
-        crate::um::residency::describe(at)
+        crate::um::residency::window_on_card(at, 1)
     )
 }
 

@@ -163,4 +163,4 @@ pub use watch::{
     title_memory_unmapping, writing as kernel_will_write,
 };
 #[cfg(windows)]
-pub use list_watch::{Kind, note, start as list_watch_start};
+pub use list_watch::start as list_watch_start;
