@@ -6876,6 +6876,7 @@ fn read_pieces(src: *const u8, dst: *mut u8, len: usize) {
 /// destination of a title's copy), which can go between the question whether
 /// it is there and this.
 fn zero(to: *mut u8, n: usize) {
+    crate::list_watch::note(crate::list_watch::Kind::ResourceZero, to as usize, n);
     static ZEROS: [u8; 4096] = [0; 4096];
     if n <= ZEROS.len() && crate::safecopy::on() {
         // SAFETY: a destination that is not there fails the copy.
