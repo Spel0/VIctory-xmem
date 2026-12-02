@@ -241,9 +241,13 @@ enum Broken {
     Half,
     /// One of the bucket pair is none, the other not.
     BucketHalf,
-    /// The walk the title spins in: `next` links among the nodes below the
-    /// heads come round to a node again.
+    /// The walk at `+0xad522d`: `next` (+2) among the nodes below the heads
+    /// comes round to a node again.
     Loop,
+    /// The walk at `+0x2626877`: `prev2` (+4) from the head at `+0x30` comes
+    /// round to a node again before its sentinel at `+0x32`. (Thread 528 spun
+    /// here in the 2026-12-02 run; the +2 walk above was whole.)
+    Loop4,
 }
 
 fn check(bytes: &[u8], t: Table, out: &mut Vec<(Broken, usize, usize)>) {
@@ -301,6 +305,30 @@ fn check(bytes: &[u8], t: Table, out: &mut Vec<(Broken, usize, usize)>) {
             at = n;
         }
     }
+    // The bucket walk at `+0x2626877`: from the head (`+0x30`) follow
+    // `prev2` (+4) until the sentinel (`+0x32`). A node met twice before the
+    // sentinel is the loop the title spins in; a link out of the array does
+    // the same in practice.
+    if t.last < t.count && t.first < t.count && t.last != t.first {
+        let mut mark = vec![0u32; t.count];
+        let mut at = t.last;
+        let mut steps = 0usize;
+        while at != t.first {
+            // A `none` link is an end in these tables (the tests model it so);
+            // any other node out of the array is damage, and a node met twice
+            // is the spin.
+            if at == NONE as usize {
+                break;
+            }
+            if at >= t.count || mark[at] != 0 || steps > t.count {
+                out.push((Broken::Loop4, t.last, at));
+                break;
+            }
+            mark[at] = 1;
+            steps += 1;
+            at = link(bytes, at, 4) as usize;
+        }
+    }
 }
 
 fn node(bytes: &[u8], index: usize) -> Option<[u8; NODE]> {
@@ -345,6 +373,9 @@ fn run(base: usize) {
     let mut told: HashMap<(Broken, usize), [u8; NODE]> = HashMap::new();
     let (mut reads, mut failed, mut flickers) = (0u64, 0u64, 0u64);
     let mut status = Instant::now();
+    let mut last_frame = crate::frames_begun();
+    let mut last_frame_at = Instant::now();
+    let mut stall_dumped = false;
     loop {
         std::thread::sleep(PERIOD);
         let Some(t) = table(base) else {
@@ -363,6 +394,8 @@ fn run(base: usize) {
                 nodes = format_args!("{:#x}", t.nodes),
                 count = t.count,
                 heads = t.heads,
+                last = t.last,
+                first = t.first,
                 bytes = t.count * NODE,
                 pages = ?pages,
                 "list watch: the table"
@@ -384,6 +417,18 @@ fn run(base: usize) {
         }
         let read_at = Instant::now();
         check(&bytes, t, &mut found);
+        // The title began no frame for 5 s: dump every break on this read
+        // now, with the table's heads, instead of waiting for the 60 s line.
+        // The title's own watchdog dumps at 10 s and then writes to address 0.
+        let frame = crate::frames_begun();
+        if frame != last_frame {
+            last_frame = frame;
+            last_frame_at = Instant::now();
+            stall_dumped = false;
+        } else if frame > 0 && !stall_dumped && last_frame_at.elapsed() >= Duration::from_secs(5) {
+            stall_dumped = true;
+            dump_stall(t, &bytes, &found, frame);
+        }
         now_seen.clear();
         for &(broken, i, j) in &found {
             let (Some(a), b) = (node(&bytes, i), node(&bytes, j).unwrap_or([0; NODE])) else {
@@ -455,6 +500,39 @@ fn page_state(at: usize) -> String {
         crate::um::lazy::state(at),
         crate::um::residency::window_on_card(at, 1)
     )
+}
+
+/// The title began no frame for several seconds: every break on the latest
+/// read, with each node's fields, so the loop that stopped the frame thread
+/// is in the log before the title's own watchdog writes to address 0.
+fn dump_stall(t: Table, bytes: &[u8], found: &[(Broken, usize, usize)], frame: u64) {
+    tracing::warn!(
+        frame,
+        heads = t.heads,
+        last = t.last,
+        first = t.first,
+        count = t.count,
+        breaks = found.len(),
+        "list watch: no frame begun for 5 s; the allocator table as it is"
+    );
+    for &(broken, i, j) in found.iter().take(64) {
+        tracing::warn!(
+            ?broken,
+            node = i,
+            names = j,
+            at = format_args!("{:#x}", t.nodes + i * NODE),
+            fields = %show(&node(bytes, i).unwrap_or([0; NODE])),
+            "list watch: a break at the stall"
+        );
+        if j < t.count {
+            tracing::warn!(
+                node = j,
+                at = format_args!("{:#x}", t.nodes + j * NODE),
+                fields = %show(&node(bytes, j).unwrap_or([0; NODE])),
+                "list watch: the node it names at the stall"
+            );
+        }
+    }
 }
 
 fn tell(
@@ -609,6 +687,35 @@ mod tests {
         put(&mut bytes, 0, [NONE, 1, NONE, NONE]);
         check(&bytes, t, &mut out);
         assert!(out.contains(&(Broken::Half, 0, 1)), "{out:?}");
+    }
+
+    #[test]
+    fn the_prev2_walk_loop_is_found() {
+        // Table: last (head, +0x30) = 5, first (sentinel, +0x32) = 0.
+        // Chain 5 ->prev2 1 ->prev2 2 ->prev2 1: a loop before the sentinel.
+        let (mut t, mut bytes) = table(6, 2);
+        t.last = 5;
+        t.first = 0;
+        put(&mut bytes, 5, [NONE, NONE, 1, NONE]);
+        put(&mut bytes, 1, [NONE, NONE, 2, NONE]);
+        put(&mut bytes, 2, [NONE, NONE, 1, NONE]);
+        let mut out = Vec::new();
+        check(&bytes, t, &mut out);
+        assert!(out.iter().any(|f| f.0 == Broken::Loop4), "{out:?}");
+    }
+
+    #[test]
+    fn the_prev2_walk_that_reaches_its_sentinel_is_no_damage() {
+        // 5 ->prev2 1 ->prev2 2 ->prev2 0 (the sentinel): no loop.
+        let (mut t, mut bytes) = table(6, 2);
+        t.last = 5;
+        t.first = 0;
+        put(&mut bytes, 5, [NONE, NONE, 1, NONE]);
+        put(&mut bytes, 1, [NONE, NONE, 2, NONE]);
+        put(&mut bytes, 2, [NONE, NONE, 0, NONE]);
+        let mut out = Vec::new();
+        check(&bytes, t, &mut out);
+        assert!(!out.iter().any(|f| f.0 == Broken::Loop4), "{out:?}");
     }
 
     #[test]
