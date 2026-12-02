@@ -52,6 +52,9 @@ static EVENTS_SEEN: [AtomicU64; KINDS] = [const { AtomicU64::new(0) }; KINDS];
 static LOG: Mutex<VecDeque<Event>> = Mutex::new(VecDeque::new());
 
 /// What reached the table's pages.
+// Not every kind has a call site yet (`QueueWrite`, `MoveUp`, `MoveDown`):
+// the page mover and query paths may be wired in a later pass.
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
     /// [`crate::watch::writing`]: our thread or the kernel is about to write.
