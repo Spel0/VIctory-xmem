@@ -76,6 +76,7 @@ pub fn run(
     console: Console,
 ) -> Result<()> {
     use std::sync::Arc;
+    use victory_gpu::list_watch_start;
     use victory_hle::{HleResolver, HostPolicy};
     use victory_loader::{BindReport, UnimplementedPolicy, WithTitleDlls};
 
@@ -206,6 +207,7 @@ pub fn run(
     drop(prepared);
     drop(original);
     victory_hle::runtime::set_main_image(image.base());
+    list_watch_start(image.base());
     victory_hle::runtime::set_image_path(image.base(), exe);
     victory_loader::keyboard_events::start(image.base());
     println!(

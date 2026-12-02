@@ -120,6 +120,8 @@ mod upload;
 mod waits;
 #[cfg(windows)]
 mod watch;
+#[cfg(windows)]
+mod list_watch;
 
 mod clock;
 #[cfg(feature = "diagnostics")]
@@ -160,3 +162,5 @@ pub use watch::{
     title_memory_allocated, title_memory_freed, title_memory_remapped, title_memory_remapping,
     title_memory_unmapping, writing as kernel_will_write,
 };
+#[cfg(windows)]
+pub use list_watch::{Kind, note, start as list_watch_start};

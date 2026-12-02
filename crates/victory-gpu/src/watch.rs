@@ -952,6 +952,7 @@ pub(crate) fn ask_once_end() {
 /// stands (the title's buffer copies, done at submission): its pages count
 /// as written after that asking, so the refreshes that follow copy them.
 pub(crate) fn wrote(at: usize, len: usize) {
+    crate::list_watch::note(crate::list_watch::Kind::Wrote, at, len);
     // Renderer port #7: with no asking standing there is nothing to note,
     // which is seen shared. (Standing, its number moves: alone, as before.)
     if len == 0 || !journal().kept {
@@ -1585,6 +1586,7 @@ fn open_touched(at: usize, make: bool) -> (usize, std::time::Duration, bool) {
 }
 
 fn touched(at: usize, rip: usize) -> bool {
+    crate::list_watch::note(crate::list_watch::Kind::Touched, at, BLOCK);
     let touch = |at: usize| {
         let (opened, _, made) = open_touched(at, true);
         if opened != 0 {
@@ -1611,6 +1613,7 @@ fn touched(at: usize, rip: usize) -> bool {
 
 pub(crate) fn retire(at: usize) -> bool {
     const K64: usize = 64 << 10;
+    crate::list_watch::note(crate::list_watch::Kind::Retire, at, K64);
     let (first, last) = (at / BLOCK, (at + K64).div_ceil(BLOCK));
     let g = guards_shared();
     if PROTECTED.any(first, last) || g.kernel.iter().any(|&(a, b)| a < last && first < b) {
@@ -2573,6 +2576,7 @@ fn unguard(g: &Guards, blocks: &[usize]) {
 /// The runtime calls it (as `kernel_will_write`) before the title's kernel
 /// reads into its own memory.
 pub fn writing(at: usize, len: usize) {
+    crate::list_watch::note(crate::list_watch::Kind::Writing, at, len);
     // The length is the title's (`fread`'s size times count, saturated).
     let last = at.saturating_add(len).div_ceil(BLOCK);
     if PROTECTED.any(at / BLOCK, last) {
@@ -2620,6 +2624,7 @@ pub struct KernelWrite(usize, usize);
 /// write fail (the kernel does not fault into our handler): a read cut
 /// short, which the title takes for what the file holds.
 pub fn kernel_writing(at: usize, len: usize) -> KernelWrite {
+    crate::list_watch::note(crate::list_watch::Kind::KernelWriting, at, len);
     let (first, last) = (at / BLOCK, at.saturating_add(len).div_ceil(BLOCK));
     {
         let mut g = guards_timed();
@@ -2658,6 +2663,7 @@ impl Drop for KernelWrite {
 }
 
 pub(crate) fn card_wrote(at: usize, len: usize) {
+    crate::list_watch::note(crate::list_watch::Kind::CardWrote, at, len);
     if len == 0 {
         return;
     }
@@ -2679,6 +2685,7 @@ pub(crate) fn card_wrote(at: usize, len: usize) {
 }
 
 pub fn stream_completed(at: usize, len: usize) {
+    crate::list_watch::note(crate::list_watch::Kind::ReadBack, at, len);
     if len == 0 {
         return;
     }
