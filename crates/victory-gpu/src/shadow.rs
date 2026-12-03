@@ -2034,7 +2034,7 @@ impl Shadow {
 
 #[cfg(test)]
 mod window_tests {
-    use super::{WINDOW, cover, window_of, window_victims};
+    use super::{WINDOW, ask_window, cover, window_of, window_victims};
 
     #[test]
     fn window_budget_evicts_oldest_only_until_it_fits() {
@@ -2094,6 +2094,28 @@ mod window_tests {
             assert!(start <= address && start + len >= end);
             assert!(start % g == 0 && len % g == 0);
         }
+    }
+
+    /// An ask without a length near a cell's line is bridged over it
+    /// (`find_root`); farther from the line, or with no reach, it keeps its
+    /// cell.
+    #[test]
+    fn an_ask_near_the_line_is_bridged_over_it() {
+        let cell = 0xd_1200_0000u64;
+        let line = cell + WINDOW;
+        let near = line - 0x1000;
+        let reach = 256 << 10;
+        assert_eq!(
+            ask_window(near, near + 1, reach),
+            (line - reach, 2 * reach)
+        );
+        assert_eq!(ask_window(cell + 0x1000, cell + 0x1001, reach), (cell, WINDOW));
+        assert_eq!(ask_window(near, near + 1, 0), (cell, WINDOW));
+        // An ask that already crosses the line keeps the two cells it names.
+        assert_eq!(
+            ask_window(near, line + 0x1000, reach),
+            (cell, 2 * WINDOW)
+        );
     }
 }
 
