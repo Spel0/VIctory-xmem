@@ -88,10 +88,10 @@ impl State {
         let tinting = crate::fallback::probe_clamp_before(list, &shadow.buffer, shadow.offset(address), len)?;
         self.host_pipeline = 0;
         self.host_roots = [0; 2];
-        // Our pass bound its own view heap: the title's are bound again by the next `bind`, which here
-        // sets heaps only when they differ from those it noted (unlike Flamingo's, which also sets them
-        // when `host_heaps_set` is false). Without this the title's dispatch ran with our heap bound and
-        // the card stopped (VIda2 run 2, device removed 1 s after the probes' clamp first ran).
+        // Our pass bound its own view heap: the title's are bound again by
+        // the next `bind`. Without this the title's dispatch ran with our
+        // heap bound and the card stopped (VIda2 run 2, device removed 1 s
+        // after the probes' clamp first ran).
         self.host_heaps = [0; 2];
         Some(tinting)
     }
@@ -102,10 +102,10 @@ impl State {
         crate::fallback::tint_after(list, tinting);
         self.host_pipeline = 0;
         self.host_roots = [0; 2];
-        // Our pass bound its own view heap: the title's are bound again by the next `bind`, which here
-        // sets heaps only when they differ from those it noted (unlike Flamingo's, which also sets them
-        // when `host_heaps_set` is false). Without this the title's dispatch ran with our heap bound and
-        // the card stopped (VIda2 run 2, device removed 1 s after the probes' clamp first ran).
+        // Our pass bound its own view heap: the title's are bound again by
+        // the next `bind`. Without this the title's dispatch ran with our
+        // heap bound and the card stopped (VIda2 run 2, device removed 1 s
+        // after the probes' clamp first ran).
         self.host_heaps = [0; 2];
     }
 
