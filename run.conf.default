@@ -181,11 +181,6 @@ VICTORY_AMBIENT_ALPHA=1
 # label: Pixel noise guard
 VICTORY_QUAD_GUARD=
 
-# Lighting without ray tracing (4: Flamingo Drive's V4 through VIda; 0: the
-# older ambient stand-in).
-# choices: 0|1|2|3|4
-VICTORY_LIGHT_FALLBACK=4
-
 # Copy descriptor tables with writable views when recorded (0: read the
 # title's slots when the card runs the list).
 VICTORY_SNAPSHOT_UAV_TABLES=1

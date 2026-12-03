@@ -254,17 +254,14 @@ through [avatarmanz](https://github.com/avatarmanz/VIctory-7900XTX),
 cxy0072019-sketch and [gassy](https://codeberg.org/erry/coasting/src/branch/sex).
 
 The tree and prop flicker fix (writable-view table snapshots, placed views
-sized by their range, and the far occlusion stand-in), the car paint and
-panels fixes (root-view reach, first due texture slots), and the fallback
-lighting without ray tracing (Flamingo Drive's V4) are ported from
-[**Zelbrad/VIda**](https://github.com/Zelbrad/VIda), commits
-[`471c423`](https://github.com/Zelbrad/VIda/commit/471c423) and
-[`3f17edf`](https://github.com/Zelbrad/VIda/commit/3f17edf) (GPL-3.0-or-later).
+sized by their range, and the far occlusion stand-in) and the car paint and
+panels fixes (root-view reach, first due texture slots) are ported from
+[**Zelbrad/VIda**](https://github.com/Zelbrad/VIda), commit
+[`471c423`](https://github.com/Zelbrad/VIda/commit/471c423) (GPL-3.0-or-later).
 The full-size occlusion stand-in follows
 [**staticman256's ReVIctory #29**](https://github.com/ReTerryDavis/ReVIctory/pull/29),
-which ports the same VIda work to ReVIctory. Credit for the fixes goes to
-Zelbrad and the authors VIda builds on (MTrv0, eikkapine, Flamingo Drive,
-beloooo, Proudnoob4 and 1mosce).
+which ports the same VIda work to ReVIctory. Credit for these fixes goes to
+Zelbrad and MTrv0.
 
 ## License
 
