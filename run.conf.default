@@ -87,6 +87,14 @@ VICTORY_BVH_BUILDER=1
 # label: Hardware ray tracing test
 VICTORY_BVH_HARDWARE=
 
+# Clamp in-place indirect executions alone, right before they run, instead of
+# in a batch opened earlier: the shadow or culling pass that writes their
+# triple-buffered records can come after that batch (tree shadows flickering
+# every 3 or 4 frames). dispatch: shadow dispatches alone; all: every kind;
+# 0: batch every kind again.
+# choices: dispatch|all|0
+VICTORY_IN_PLACE_ALONE=dispatch
+
 # How far detailed models reach (0.05 to 1.0; lower: fewer draws, more pop-in).
 # choices: 0.05|0.1|0.15|0.25|0.35|0.5|0.75|1.0
 # label: Model detail distance
