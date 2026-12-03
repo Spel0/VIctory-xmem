@@ -196,6 +196,12 @@ VICTORY_PLACED_BY_VIEW=1
 # The CPU occlusion image reads a far depth while its texture waits (0: null).
 VICTORY_OCCLUSION_FAR=1
 
+# Root views near a 4 MiB line get a window over it, in KiB (0: off).
+VICTORY_ROOT_REACH_KB=256
+
+# A texture slot rewritten every frame keeps its first due frame (0: off).
+VICTORY_TABLED_FIRST_DUE=1
+
 # House window glass: stop the stripes that blink every other frame.
 # label: Fix window glass stripes
 VICTORY_GLASS_DITHER_OFF=

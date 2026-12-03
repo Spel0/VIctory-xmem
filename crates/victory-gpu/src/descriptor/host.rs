@@ -1053,6 +1053,17 @@ const TABLED_FRAMES: u64 = 240;
 /// (435 begun in the 353 s of run 52's, for some 140 presented).
 const TABLED_GRACE: u64 = 8;
 
+/// A table's slot the title writes again every frame keeps the first due
+/// frame of the wait it joins (`VICTORY_TABLED_FIRST_DUE`, on unless `0`;
+/// from Zelbrad/VIda 471c423, GPL-3.0-or-later). Without it the due frame
+/// moves [`TABLED_GRACE`] on at each write, so a slot rewritten every frame
+/// is never due: vehicles' own textures stayed gray (black bodywork, panels
+/// cut out) for minutes though their texture was there whole.
+fn tabled_first_due() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_TABLED_FIRST_DUE").is_none_or(|v| v != "0"))
+}
+
 /// Frames for which a record copied into a slot a draw read through a
 /// table is left to such a draw ([`HostHeap::copied_tabled`]).
 const COPIED_FRAMES: u32 = 8;
@@ -1249,6 +1260,10 @@ impl TextureQueue {
         self.writes += 1;
         let write = self.writes;
         let (since, waited, away) = self.kept(index);
+        let due = match self.slots.get(&index) {
+            Some(w) if due != 0 && w.due < due && tabled_first_due() => w.due,
+            _ => due,
+        };
         self.insert(
             index,
             Waiting {
@@ -6199,6 +6214,20 @@ mod tests {
         assert_eq!(q.census(400), [4, 1, 2, 1, 399, 0, 1]);
         q.changed(1, 401, 401);
         assert_eq!(q.scan(401, true).0[1], [(401, 1, 6)]);
+    }
+
+    /// A slot the title writes again every frame keeps the first due frame
+    /// of the wait it joins (`VICTORY_TABLED_FIRST_DUE`), so it becomes due
+    /// instead of moving its due frame on forever.
+    #[test]
+    fn a_slot_written_again_keeps_its_first_due_frame() {
+        let mut q = TextureQueue::default();
+        q.written(1, 1, 10, false);
+        q.written(1, 2, 18, false);
+        assert_eq!(q.slots.get(&1).map(|w| w.due), Some(10));
+        // A write due sooner than the wait is still the sooner one.
+        q.written(1, 3, 4, false);
+        assert_eq!(q.slots.get(&1).map(|w| w.due), Some(4));
     }
 
     #[test]

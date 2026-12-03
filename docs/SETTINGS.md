@@ -63,6 +63,8 @@ Set `VICTORY_GAMERTAG` in `run.conf` to change the local display name returned b
 | `VICTORY_SNAPSHOT_UAV_TABLES` | `1` | 0, 1 | Copy descriptor tables with writable views when recorded, not when the card runs the list frames later: keeps culling results from being overwritten, so trees, terrain pieces and shadows no longer vanish for a frame. `0` turns it off |
 | `VICTORY_PLACED_BY_VIEW` | `1` | 0, 1 | Give a placed buffer view whose resource description has no width the size of the elements it shows: the prop and tree culling records are written instead of lost, so props and trees no longer come and go with the camera. `0` leaves such views null |
 | `VICTORY_OCCLUSION_FAR` | `1` | 0, 1 | While the title's small CPU occlusion image has no texture, its view reads a far depth instead of 0, so the GPU's occlusion culling does not drop most of the scene for a frame. `0` leaves it null |
+| `VICTORY_ROOT_REACH_KB` | `256` | 0, 256, 1024 | Root constant and shader views near a 4 MiB line get a window over it, so reads past the line reach the title's next bytes instead of zeros: vehicles' paint and panels stay. `0` turns it off; MTrv0's run used 1024 |
+| `VICTORY_TABLED_FIRST_DUE` | `1` | 0, 1 | A texture slot the title rewrites every frame keeps the first due frame of its wait, so it is uploaded instead of staying gray for minutes (cars black or with panels missing). `0` turns it off |
 | `VICTORY_PAGES` | unset | 0, 1 | `0`: no title-memory paging; memory stays where it starts (RAM or card) |
 | `VICTORY_PAGE_PASS_MS` | `400` | 200, 400, 800 | Paging interval in ms |
 | `VICTORY_PAGE_MOVE_MB` | `32` | 16, 32, 64, 128 | Paging pass budget in MiB |

@@ -1034,7 +1034,8 @@ type TargetKey = (usize, (usize, [u32; 7]));
 /// a cutscene frame reach further, and what lay past the first megabyte was
 /// never brought up to date - meshes without bodies, exploded triangles.
 fn root_view(list: &HostList, address: u64, srv: bool) -> Option<u64> {
-    let shadow = crate::shadow::find(address, 1)?;
+    // (A window over the 4 MiB line near it: `crate::shadow::find_root`.)
+    let shadow = crate::shadow::find_root(address)?;
     let len = if srv {
         shadow.left(address)
     } else {
@@ -3093,7 +3094,7 @@ impl State {
         let (index, shadow) = match self.root_srv_slots.get(&key) {
             Some((index, shadow)) => (*index, address.zip(shadow.clone())),
             None => {
-                let shadow = address.and_then(|a| crate::shadow::find(a, 1).map(|s| (a, s)));
+                let shadow = address.and_then(|a| crate::shadow::find_root(a).map(|s| (a, s)));
                 let Some(index) = host.dynamic(1) else {
                     return false;
                 };

@@ -1590,6 +1590,50 @@ pub(crate) fn find(address: u64, len: u64) -> Option<Arc<Shadow>> {
     card_reads(lookup(address, len), address, len)
 }
 
+/// As [`find`] with no length, for a root view a shader only reads (a root
+/// constant buffer or shader resource view). Outside buffer objects an
+/// address with less than [`root_reach`] left in its 4 MiB cell gets a
+/// window over the cell's line, so a read past the line reads the title's
+/// next bytes, as on the console, where memory is one; else it read zeros
+/// there. Ported from MTrv0/VIctory-AMD-UM e923457 ("vehicles' missing
+/// panels") through Zelbrad/VIda 471c423 (`VICTORY_ROOT_REACH_KB`,
+/// GPL-3.0-or-later). Root unordered views keep [`find`]: what shaders
+/// write goes back from the copy they wrote.
+pub(crate) fn find_root(address: u64) -> Option<Arc<Shadow>> {
+    let reach = root_reach();
+    let line = (address | (WINDOW - 1)).saturating_add(1);
+    if reach == 0 || address.saturating_add(reach) <= line {
+        return find(address, 1);
+    }
+    // In a buffer object: its own copy, as before.
+    let in_buffer = buffers_read()
+        .range(..=(address, usize::MAX))
+        .rev()
+        .take(64)
+        .any(|(_, e)| e.end > address);
+    if in_buffer {
+        return find(address, 1);
+    }
+    loose(address, address.checked_add(1)?, true, reach)
+}
+
+/// `VICTORY_ROOT_REACH_KB=<n>` in bytes (256 unset; to whole 64 KiB, at
+/// most 4 MiB; 0: a root view outside buffer objects reads to its 4 MiB
+/// cell's end and zeros past it, as before). MTrv0's play.ps1 sets 1024
+/// (their run `reach`: the vehicles' paint and panels right).
+fn root_reach() -> u64 {
+    static REACH: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *REACH.get_or_init(|| {
+        let number = |name: &str| std::env::var(name).ok().and_then(|v| v.trim().parse::<u64>().ok());
+        let kb = number("VICTORY_ROOT_REACH_KB")
+            .or_else(|| number("VICTORY_ROOT_REACH_MB").map(|mb| mb << 10))
+            .unwrap_or(256);
+        let reach = if kb == 0 { 0 } else { (kb.min(4096) << 10).next_multiple_of(64 << 10) };
+        tracing::info!(reach_kb = reach >> 10, "root views near a 4 MiB line get a window over it (VICTORY_ROOT_REACH_KB)");
+        reach
+    })
+}
+
 fn card_reads(found: Option<Arc<Shadow>>, address: u64, len: u64) -> Option<Arc<Shadow>> {
     if let Some(shadow) = &found
         && shadow.place.is_some()
@@ -1644,7 +1688,7 @@ fn lookup(address: u64, len: u64) -> Option<Arc<Shadow>> {
             Some(_) => {}
             None => {
                 drop(map);
-                return loose(address, end, len <= 1);
+                return loose(address, end, len <= 1, 0);
             }
         }
     }
@@ -1657,7 +1701,7 @@ fn lookup(address: u64, len: u64) -> Option<Arc<Shadow>> {
         .map(|(k, _)| *k);
     let Some(key) = key else {
         drop(map);
-        return loose(address, end, len <= 1);
+        return loose(address, end, len <= 1, 0);
     };
     let entry = map.get_mut(&key)?;
     if entry.shadow.is_none() {
@@ -1694,6 +1738,21 @@ const WINDOW: u64 = 4 << 20;
 fn window_of(address: u64, end: u64, grid: u64) -> (u64, u64) {
     let start = address & !(grid - 1);
     (start, end.next_multiple_of(grid) - start)
+}
+
+/// The window an ask without a length at `address` is named by: its 4 MiB
+/// cell, or with `reach` ([`find_root`]) for an address nearer the cell's
+/// line than that, a bridge over the line: the last `reach` bytes of the
+/// cell and the first of the next (MTrv0: not the two cells whole, 8 MiB a
+/// window cost them 1.5-2 GB of windows).
+fn ask_window(address: u64, end: u64, reach: u64) -> (u64, u64) {
+    let (cell, len) = window_of(address, end, WINDOW);
+    let line = cell + WINDOW;
+    if reach == 0 || len != WINDOW || address.saturating_add(reach) <= line {
+        return (cell, len);
+    }
+    let reach = reach.min(WINDOW);
+    (line - reach, 2 * reach)
 }
 
 /// For the memory line: the bytes of title memory the windows alive lie
@@ -1858,8 +1917,14 @@ fn two_sided(start: u64, len: u64, by_address: bool) -> Option<Arc<Shadow>> {
 static LOOSE: std::sync::RwLock<BTreeMap<(u64, u64), Arc<Shadow>>> =
     std::sync::RwLock::new(BTreeMap::new());
 
-fn loose(address: u64, end: u64, unsized_ask: bool) -> Option<Arc<Shadow>> {
-    let named = window_of(address, end, WINDOW);
+/// `reach` ([`find_root`]): for an ask without a length, the bytes its
+/// window must hold from the address on (0: to its 4 MiB cell's end).
+fn loose(address: u64, end: u64, unsized_ask: bool, reach: u64) -> Option<Arc<Shadow>> {
+    let named = if unsized_ask {
+        ask_window(address, end, reach)
+    } else {
+        window_of(address, end, WINDOW)
+    };
     // Under the lock, with the handing out: see `let_go_idle`.
     let note = |shadow: &Shadow| {
         // (Read first: the lines are shared by all recording threads.)
