@@ -254,7 +254,8 @@ through [avatarmanz](https://github.com/avatarmanz/VIctory-7900XTX),
 cxy0072019-sketch and [gassy](https://codeberg.org/erry/coasting/src/branch/sex).
 
 The tree and prop flicker fix (writable-view table snapshots, placed views
-sized by their range, and the far occlusion stand-in) and the fallback
+sized by their range, and the far occlusion stand-in), the car paint and
+panels fixes (root-view reach, first due texture slots), and the fallback
 lighting without ray tracing (Flamingo Drive's V4) are ported from
 [**Zelbrad/VIda**](https://github.com/Zelbrad/VIda), commits
 [`471c423`](https://github.com/Zelbrad/VIda/commit/471c423) and
