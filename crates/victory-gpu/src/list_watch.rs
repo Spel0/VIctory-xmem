@@ -350,6 +350,78 @@ fn show(n: &[u8; NODE]) -> String {
     )
 }
 
+/// How the `prev2` (+4) walk from the head ended. The title's walk at
+/// `+0x2626877` stops only when the index equals the sentinel (`first`);
+/// unlike the `+2` walk it does not treat `0xffff` as an end, so a freed
+/// node's `none` link sends it outside the array, where it can spin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Walk4 {
+    /// Reached the sentinel: whole.
+    Whole,
+    /// Came back to a node already on the chain.
+    Loop(usize),
+    /// Hit a `none` link (a freed node) before the sentinel.
+    None(usize),
+    /// Left the array (an index past `count`) before the sentinel.
+    Outside(usize),
+}
+
+/// Follows `prev2` (+4) from `t.last` to `t.first` inside the array, and says
+/// how it ended, with the nodes on the way.
+fn walk4(bytes: &[u8], t: Table) -> (Walk4, Vec<usize>) {
+    let mut chain = Vec::new();
+    if t.last >= t.count || t.first >= t.count || t.last == t.first {
+        return (Walk4::Whole, chain);
+    }
+    let mut mark = vec![0u32; t.count];
+    let mut at = t.last;
+    for _ in 0..=t.count {
+        if at == t.first {
+            return (Walk4::Whole, chain);
+        }
+        if at == NONE as usize {
+            return (Walk4::None(at), chain);
+        }
+        if at >= t.count {
+            return (Walk4::Outside(at), chain);
+        }
+        if mark[at] != 0 {
+            return (Walk4::Loop(at), chain);
+        }
+        mark[at] = 1;
+        chain.push(at);
+        at = link(bytes, at, 4) as usize;
+    }
+    (Walk4::Loop(at), chain)
+}
+
+/// Reads the `prev2` (+4) chain from `t.last` as the title's walk does,
+/// including nodes outside the array (`read` of an unmapped page fails).
+/// At most 128 steps. Returns one `index: fields` line per step.
+fn trace4(t: Table) -> String {
+    let mut seen = std::collections::HashSet::new();
+    let mut lines = Vec::new();
+    let mut at = t.last;
+    for step in 0..128 {
+        if at == t.first {
+            lines.push(format!("{step:>3}: {at:#06x} <sentinel>"));
+            break;
+        }
+        if !seen.insert(at) {
+            lines.push(format!("{step:>3}: {at:#06x} <back to a node on the chain>"));
+            break;
+        }
+        let mut raw = [0u8; NODE];
+        if !read(t.nodes.wrapping_add(at.wrapping_mul(NODE)), &mut raw) {
+            lines.push(format!("{step:>3}: {at:#06x} <page not mapped>"));
+            break;
+        }
+        lines.push(format!("{step:>3}: {at:#06x} {}", show(&raw)));
+        at = link(&raw, 0, 4) as usize;
+    }
+    lines.join("\n")
+}
+
 fn run(base: usize) {
     let mut walk = [0u8; WALK.len()];
     if !read(base + WALK_AT, &mut walk) || walk != WALK {
@@ -376,6 +448,7 @@ fn run(base: usize) {
     let mut last_frame = crate::frames_begun();
     let mut last_frame_at = Instant::now();
     let mut stall_dumped = false;
+    let mut told_walk4: std::collections::HashSet<Walk4> = std::collections::HashSet::new();
     loop {
         std::thread::sleep(PERIOD);
         let Some(t) = table(base) else {
@@ -404,6 +477,7 @@ fn run(base: usize) {
             history.clear();
             last.clear();
             told.clear();
+            told_walk4.clear();
         }
         let mut bytes = match history.len() {
             HISTORY => history.pop_front().map(|(_, b)| b).unwrap_or_default(),
@@ -417,6 +491,20 @@ fn run(base: usize) {
         }
         let read_at = Instant::now();
         check(&bytes, t, &mut found);
+        // The title's `+0x2626877` walk: it stops only at the sentinel, so a
+        // freed node on the `prev2` chain sends it outside the array. Tell
+        // each distinct bad ending once, with the chain as it really reads.
+        let (w4, chain) = walk4(&bytes, t);
+        if w4 != Walk4::Whole && told_walk4.insert(w4) {
+            tracing::warn!(
+                ?w4,
+                head = format_args!("{:#06x}", t.last),
+                sentinel = format_args!("{:#06x}", t.first),
+                on_the_chain = chain.len(),
+                "list watch: the prev2 (+4) walk does not reach its sentinel"
+            );
+            tracing::warn!("list watch: the prev2 (+4) chain from {:#06x}:\n{}", t.last, trace4(t));
+        }
         // The title began no frame for 5 s: dump every break on this read
         // now, with the table's heads, instead of waiting for the 60 s line.
         // The title's own watchdog dumps at 10 s and then writes to address 0.
@@ -533,6 +621,11 @@ fn dump_stall(t: Table, bytes: &[u8], found: &[(Broken, usize, usize)], frame: u
             );
         }
     }
+    tracing::warn!(
+        "list watch: the prev2 (+4) chain from {:#06x} at the stall:\n{}",
+        t.last,
+        trace4(t)
+    );
 }
 
 fn tell(
@@ -716,6 +809,32 @@ mod tests {
         let mut out = Vec::new();
         check(&bytes, t, &mut out);
         assert!(!out.iter().any(|f| f.0 == Broken::Loop4), "{out:?}");
+    }
+
+    #[test]
+    fn the_prev2_walk_that_leaves_the_array_is_found() {
+        // Head 5 ->prev2 4 ->prev2 none (a freed node). The title does not
+        // stop at `none`: it reads past the array and can spin. walk4 must
+        // say `None`, which is the case the 2026-12-03 stall showed.
+        let (mut t, mut bytes) = table(6, 2);
+        t.last = 5;
+        t.first = 0;
+        put(&mut bytes, 5, [NONE, NONE, 4, NONE]);
+        // node 4 stays all-`none`: a freed node.
+        let (w, chain) = walk4(&bytes, t);
+        assert_eq!(w, Walk4::None(0xffff));
+        assert_eq!(chain, vec![5, 4]);
+    }
+
+    #[test]
+    fn the_prev2_walk_that_reaches_the_sentinel_is_whole() {
+        let (mut t, mut bytes) = table(6, 2);
+        t.last = 5;
+        t.first = 0;
+        put(&mut bytes, 5, [NONE, NONE, 2, NONE]);
+        put(&mut bytes, 2, [NONE, NONE, 0, NONE]);
+        let (w, _) = walk4(&bytes, t);
+        assert_eq!(w, Walk4::Whole);
     }
 
     #[test]
