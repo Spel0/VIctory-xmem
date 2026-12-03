@@ -18,6 +18,8 @@
 #[cfg(windows)]
 mod ambient;
 #[cfg(windows)]
+mod fallback;
+#[cfg(windows)]
 mod bench;
 #[cfg(all(windows, feature = "diagnostics"))]
 mod book;

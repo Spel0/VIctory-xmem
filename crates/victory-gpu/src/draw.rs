@@ -27,6 +27,10 @@ use crate::pipeline::host::HostPipeline;
 #[cfg(feature = "diagnostics")]
 mod tiled;
 
+/// The fallback lighting's hooks (`crate::fallback`, from Flamingo Drive
+/// through Zelbrad/VIda 3f17edf).
+mod fallback_hooks;
+
 /// Shader interface metadata shared by every pipeline variant and draw.
 pub(crate) struct TablePlan {
     groups: Vec<TableGroup>,
@@ -87,6 +91,27 @@ impl TablePlan {
         }
         Self { groups }
     }
+}
+
+/// The widest table (in slots) copied when recorded for its unordered
+/// access views (`VICTORY_SNAPSHOT_UAV_TABLES`).
+const UAV_SNAPSHOT_MOST: u32 = 256;
+
+/// Tables copied when recorded for their unordered access views, since the
+/// start.
+static UAV_SNAPSHOTS: AtomicU64 = AtomicU64::new(0);
+
+/// Tables with writable views are copied when the draw or dispatch is
+/// recorded, not read from the title's slots when the card runs it
+/// (`VICTORY_SNAPSHOT_UAV_TABLES`, on unless `0`; from Zelbrad/VIda
+/// 471c423, GPL-3.0-or-later). Lists run frames after they are recorded,
+/// and the title writes its slots anew for its next frame meanwhile; a
+/// culling pass then wrote its results into the next frame's buffer, or
+/// into a null view, and what it culled for was drawn from an empty list
+/// (trees, terrain pieces and shadows gone for a frame).
+fn snapshot_uav_tables() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_SNAPSHOT_UAV_TABLES").is_none_or(|v| v != "0"))
 }
 
 impl TableGroup {
@@ -2103,11 +2128,15 @@ impl State {
                 once!("a draw whose descriptor table found no free slots is dropped");
                 return false;
             }
-            if stage.shader.ambient.is_some() || stage.shader.probe.is_some() {
+            if stage.shader.ambient.is_some()
+                || stage.shader.fallback.is_some()
+                || stage.shader.probe.is_some()
+            {
                 self.ambient_tables.clear();
                 self.ambient_tables.extend(made.iter().copied());
             }
             if compute
+                && !fallback_hooks::fallback_on()
                 && stage.shader.ambient == Some(crate::ambient::Role::ScreenHits)
                 && let Some(miss) = self.reflection_miss.take()
                 && self.reflect_before_hits(list, t, &miss)
@@ -2690,6 +2719,29 @@ impl State {
                     self.table_entry(list, u, compute);
                 }
                 continue;
+            }
+            // A table with unordered access views, copied now rather than
+            // read from the title's slots when the card runs the list
+            // (`VICTORY_SNAPSHOT_UAV_TABLES`): lists run frames after they
+            // are recorded, and the title writes its slots anew for its
+            // next frame meanwhile. Not for tables picked by index (they
+            // can be wide).
+            let uav_snapshot = group.has_uav
+                && group.indexed.is_empty()
+                && group.max_dword / 8 < UAV_SNAPSHOT_MOST
+                && snapshot_uav_tables();
+            if uav_snapshot {
+                let n = UAV_SNAPSHOTS.fetch_add(1, Ordering::Relaxed) + 1;
+                if n == 1 || n == 1 << 20 {
+                    tracing::info!(
+                        times = n,
+                        "tables with unordered access views copied when recorded (VICTORY_SNAPSHOT_UAV_TABLES)"
+                    );
+                }
+                if let Some(copy) = self.beside(list, table, group.max_dword / 8 + 1, &[]) {
+                    made.push((group.slot, self.scan(list, c, group, table, copy, compute)));
+                    continue;
+                }
             }
             if crate::um::cpu_ask(table, u64::from(group.max_dword) * 4 + 32, "record table") {
                 if let Some(copy) = self.beside(list, table, group.max_dword / 8 + 1, &[]) {
@@ -4435,6 +4487,13 @@ impl State {
             }
             return;
         }
+        // The fallback lighting's clamp of the screen probes' misses: their
+        // buffer kept after the binding, which is then made again.
+        let held = self.fb_probe_before(list, p);
+        if held.is_some() && !self.bind(list, p, true) {
+            DROPPED.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
         #[cfg(feature = "diagnostics")]
         let noting = crate::clock::Instant::now();
         #[cfg(feature = "diagnostics")]
@@ -4503,15 +4562,24 @@ impl State {
         }
         self.buffers_written();
         DISPATCHED.fetch_add(1, Ordering::Relaxed);
-        self.after_dispatch(list, p);
+        self.after_dispatch(list, p, held.as_ref());
     }
 
-    fn after_dispatch(&mut self, list: &HostList, p: &HostPipeline) {
+    fn after_dispatch(
+        &mut self,
+        list: &HostList,
+        p: &HostPipeline,
+        held: Option<&crate::fallback::Tinting>,
+    ) {
         #[cfg(feature = "diagnostics")]
         crate::memory::ray_probe::after_dispatch(list, p);
         #[cfg(feature = "diagnostics")]
         crate::memory::loop_probe::after_dispatch(list, p);
-        if let Some(role) = p.stages.first().and_then(|s| s.shader.ambient)
+        if let Some(held) = held {
+            self.fb_tint_after(list, held);
+        } else if fallback_hooks::fallback_on() {
+            self.fb_after(list, p);
+        } else if let Some(role) = p.stages.first().and_then(|s| s.shader.ambient)
             && crate::ambient::on()
             && self.ambient(list, p, role)
         {
@@ -5867,6 +5935,14 @@ impl State {
             why("prepare failed");
             return false;
         }
+        // The fallback lighting's clamp of the screen probes' misses, whose
+        // program runs indirectly here: their buffer kept after the binding,
+        // which is then made again.
+        let held = if kind == DISPATCH { self.fb_probe_before(list, p) } else { None };
+        if held.is_some() && !self.bind(list, p, true) {
+            why("not bound again after the probes' clamp kept their buffer");
+            return false;
+        }
         #[cfg(feature = "diagnostics")]
         list.note_op(|| {
             self.op_text(
@@ -5931,7 +6007,7 @@ impl State {
             self.buffers_written();
             #[cfg(feature = "diagnostics")]
             self.follow(list, true, "after");
-            self.after_dispatch(list, p);
+            self.after_dispatch(list, p, held.as_ref());
         } else {
             self.drew(list, Some(p));
         }

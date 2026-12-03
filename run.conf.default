@@ -181,6 +181,21 @@ VICTORY_AMBIENT_ALPHA=1
 # label: Pixel noise guard
 VICTORY_QUAD_GUARD=
 
+# Lighting without ray tracing (4: Flamingo Drive's V4 through VIda; 0: the
+# older ambient stand-in).
+# choices: 0|1|2|3|4
+VICTORY_LIGHT_FALLBACK=4
+
+# Copy descriptor tables with writable views when recorded (0: read the
+# title's slots when the card runs the list).
+VICTORY_SNAPSHOT_UAV_TABLES=1
+
+# Size placed buffer views with no width by the elements they show (0: null).
+VICTORY_PLACED_BY_VIEW=1
+
+# The CPU occlusion image reads a far depth while its texture waits (0: null).
+VICTORY_OCCLUSION_FAR=1
+
 # House window glass: stop the stripes that blink every other frame.
 # label: Fix window glass stripes
 VICTORY_GLASS_DITHER_OFF=

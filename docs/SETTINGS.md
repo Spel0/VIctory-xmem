@@ -59,6 +59,10 @@ Set `VICTORY_GAMERTAG` in `run.conf` to change the local display name returned b
 | `VICTORY_BVH_LOOKAHEAD` | `0` | 0, 1 | After serving shader faults, try to show up to four adjacent 4 MiB cells in existing in-place mirrors. Compare page faults, frame times and rendering against `0` |
 | `VICTORY_UNIFORM_GUEST_LOADS` | `0` | 0, 1 | Opt in to uniform descriptor selection for scalar guest loads with a proven dispatch-uniform address |
 | `VICTORY_AMBIENT_ALPHA` | `1` | 0, 0.5, 1, 2, 4 | Holds the light volume of indoor dust and particles to this multiple of the surrounding light. `0`: the title's own |
+| `VICTORY_LIGHT_FALLBACK` | `4` | 0, 1, 2, 3, 4 | Lighting without ray tracing, from Flamingo Drive through VIda: interiors get an estimate of their indirect light that settles over seconds, reflections and screen-probe rays that find nothing are held to the light around instead of the sky's, and the air takes that light with soft contact shade. `0` restores the older `VICTORY_AMBIENT` stand-in |
+| `VICTORY_SNAPSHOT_UAV_TABLES` | `1` | 0, 1 | Copy descriptor tables with writable views when recorded, not when the card runs the list frames later: keeps culling results from being overwritten, so trees, terrain pieces and shadows no longer vanish for a frame. `0` turns it off |
+| `VICTORY_PLACED_BY_VIEW` | `1` | 0, 1 | Give a placed buffer view whose resource description has no width the size of the elements it shows: the prop and tree culling records are written instead of lost, so props and trees no longer come and go with the camera. `0` leaves such views null |
+| `VICTORY_OCCLUSION_FAR` | `1` | 0, 1 | While the title's small CPU occlusion image has no texture, its view reads a far depth instead of 0, so the GPU's occlusion culling does not drop most of the scene for a frame. `0` leaves it null |
 | `VICTORY_PAGES` | unset | 0, 1 | `0`: no title-memory paging; memory stays where it starts (RAM or card) |
 | `VICTORY_PAGE_PASS_MS` | `400` | 200, 400, 800 | Paging interval in ms |
 | `VICTORY_PAGE_MOVE_MB` | `32` | 16, 32, 64, 128 | Paging pass budget in MiB |
