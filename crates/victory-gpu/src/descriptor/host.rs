@@ -5630,6 +5630,35 @@ fn null_view(at: D3D12_CPU_DESCRIPTOR_HANDLE) {
 mod tests {
     use super::*;
 
+    /// A placed buffer whose resource description has no width is sized by
+    /// the elements its view shows (`VICTORY_PLACED_BY_VIEW`), so the prop
+    /// and tree culling records are not lost.
+    #[test]
+    fn a_placed_buffer_with_no_width_is_sized_by_its_view() {
+        let mut resource = [0u32; 14];
+        resource[0] = 1; // buffer
+        // SAFETY: a plain host description, filled below.
+        let mut buffer: D3D12_SHADER_RESOURCE_VIEW_DESC = unsafe { std::mem::zeroed() };
+        buffer.Format = DXGI_FORMAT_R32_FLOAT; // four bytes an element
+        buffer.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
+        buffer.Anonymous.Buffer.FirstElement = 4;
+        buffer.Anonymous.Buffer.NumElements = 16;
+        // SAFETY: the 40 bytes of the description, read as the ten words
+        // `View::Placed` keeps.
+        let words: [u32; 10] = unsafe { std::mem::transmute_copy(&buffer) };
+        let mut desc = [0u32; 16];
+        desc[..10].copy_from_slice(&words);
+        desc[10] = 0x1000; // address
+        let view = View::Placed(false, resource, desc);
+        assert_eq!(buffer_extent(&view), Some((0x1000, 4 * 4 + 16 * 4)));
+        buffer.Anonymous.Buffer.NumElements = 0;
+        // SAFETY: as above.
+        let words: [u32; 10] = unsafe { std::mem::transmute_copy(&buffer) };
+        let mut empty = desc;
+        empty[..10].copy_from_slice(&words);
+        assert_eq!(buffer_extent(&View::Placed(false, resource, empty)), Some((0x1000, 0)));
+    }
+
     /// Every host sampler heap backs all 2,048 hardware descriptors and
     /// reserves slot 2,047 as a null sentinel so `umin(index, 2047)` in
     /// `victory-shader` never reads past smaller title sampler heaps.
