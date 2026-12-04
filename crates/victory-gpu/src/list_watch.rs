@@ -335,6 +335,22 @@ fn node(bytes: &[u8], index: usize) -> Option<[u8; NODE]> {
     bytes.get(index * NODE..(index + 1) * NODE)?.try_into().ok()
 }
 
+/// Whether the title has this node free: all four links `none`, size 0.
+/// (The title keeps the start field, which is why it is not checked.)
+fn is_freed(bytes: &[u8], index: usize) -> bool {
+    let Some(n) = node(bytes, index) else {
+        return false;
+    };
+    link(bytes, index, 0) == NONE
+        && link(bytes, index, 2) == NONE
+        && link(bytes, index, 4) == NONE
+        && link(bytes, index, 6) == NONE
+        && u32::from_le_bytes(n[12..16].try_into().unwrap_or([1; 4])) == 0
+}
+
+/// The link fields in node order, for the log (`field / 2`).
+const FIELD_NAMES: [&str; 4] = ["prev", "next", "prev2", "next2"];
+
 fn show(n: &[u8; NODE]) -> String {
     let w = |o: usize| u16::from_le_bytes([n[o], n[o + 1]]);
     let d = |o: usize| u32::from_le_bytes(n[o..o + 4].try_into().unwrap_or([0; 4]));
@@ -449,6 +465,10 @@ fn run(base: usize) {
     let mut last_frame_at = Instant::now();
     let mut stall_dumped = false;
     let mut told_walk4: std::collections::HashSet<Walk4> = std::collections::HashSet::new();
+    let mut free_refs: std::collections::HashSet<(usize, usize, usize)> =
+        std::collections::HashSet::new();
+    let mut told_free: std::collections::HashSet<(usize, usize, usize)> =
+        std::collections::HashSet::new();
     loop {
         std::thread::sleep(PERIOD);
         let Some(t) = table(base) else {
@@ -478,6 +498,8 @@ fn run(base: usize) {
             last.clear();
             told.clear();
             told_walk4.clear();
+            free_refs.clear();
+            told_free.clear();
         }
         let mut bytes = match history.len() {
             HISTORY => history.pop_front().map(|(_, b)| b).unwrap_or_default(),
@@ -505,6 +527,49 @@ fn run(base: usize) {
             );
             tracing::warn!("list watch: the prev2 (+4) chain from {:#06x}:\n{}", t.last, trace4(t));
         }
+        // A freed node that a live node still names: the walk into it then
+        // leaves the array (issue #57's 2026-12-04 hang was exactly this:
+        // node 2807 freed, 2831.bprev and 2885.bnext still named it). Tell
+        // it when it holds for two reads, so a rebuild caught mid-unlink does
+        // not count.
+        let prev_read = history.back().map(|(_, b)| b.as_slice());
+        let freed: Vec<usize> = (0..t.count).filter(|&i| is_freed(&bytes, i)).collect();
+        let mut now_refs: std::collections::HashSet<(usize, usize, usize)> =
+            std::collections::HashSet::new();
+        if !freed.is_empty() {
+            for i in 0..t.count {
+                for field in [0usize, 2, 4, 6] {
+                    let target = link(&bytes, i, field) as usize;
+                    if target != NONE as usize && freed.binary_search(&target).is_ok() {
+                        now_refs.insert((target, i, field));
+                    }
+                }
+            }
+        }
+        for &(f, i, field) in &now_refs {
+            if free_refs.contains(&(f, i, field)) && told_free.insert((f, i, field)) {
+                tracing::warn!(
+                    freed_node = format_args!("{f:#06x}"),
+                    named_by = format_args!("{i:#06x}"),
+                    via = FIELD_NAMES[field / 2],
+                    "list watch: a freed node is still named (a prev2 walk can leave the array)"
+                );
+                tracing::warn!(
+                    "  freed {f:#06x}: now {} | before {}",
+                    show(&node(&bytes, f).unwrap_or([0; NODE])),
+                    prev_read
+                        .and_then(|b| node(b, f))
+                        .map(|n| show(&n))
+                        .unwrap_or_else(|| "-".into())
+                );
+                tracing::warn!(
+                    "  named by {i:#06x} ({}): {}",
+                    FIELD_NAMES[field / 2],
+                    show(&node(&bytes, i).unwrap_or([0; NODE]))
+                );
+            }
+        }
+        free_refs = now_refs;
         // The title began no frame for 5 s: dump every break on this read
         // now, with the table's heads, instead of waiting for the 60 s line.
         // The title's own watchdog dumps at 10 s and then writes to address 0.
