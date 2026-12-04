@@ -4302,6 +4302,32 @@ fn twin_window(
     Some((from / 4, dwords, (start - from) as u32))
 }
 
+/// Whether a raw twin that begins off 16 bytes starts at the view's own dword
+/// instead of being moved there or left null (`VICTORY_TWIN_EXACT`, on unless
+/// `0`; from avatarmanz/VIctory-7900XTX #437). AMD's hardware and RADV read
+/// raw buffers from any dword.
+fn twin_exact() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_TWIN_EXACT").is_none_or(|v| v != "0"))
+}
+
+/// Starts the raw twin at the view's own dword when the view begins a whole
+/// dword past the 16-byte line, and there is a dword left to show. False:
+/// the caller keeps the moved twin, or nulls it.
+fn twin_at_view(first: &mut u64, count: &mut u32, by: &mut u32) -> bool {
+    if *by == 0 || !twin_exact() || !by.is_multiple_of(4) {
+        return false;
+    }
+    let dwords = *by / 4;
+    if *count <= dwords {
+        return false;
+    }
+    *first += u64::from(dwords);
+    *count -= dwords;
+    *by = 0;
+    true
+}
+
 fn mirrored_srv(
     address: u64,
     mut desc: D3D12_SHADER_RESOURCE_VIEW_DESC,
@@ -4536,7 +4562,8 @@ fn buffer_srv(
         };
     } else if let Some(twin) = twin {
         let window = twin_window(desc.Format, first, count, stride, raw, width);
-        if let Some((first, count, by)) = window {
+        if let Some((mut first, mut count, mut by)) = window {
+            twin_at_view(&mut first, &mut count, &mut by);
             desc.Format = DXGI_FORMAT_R32_TYPELESS;
             desc.Anonymous.Buffer = D3D12_BUFFER_SRV {
                 FirstElement: first,
@@ -4704,7 +4731,8 @@ fn buffer_uav(
         };
     } else if let Some(twin) = twin {
         let window = twin_window(desc.Format, first, count, stride, raw, width);
-        if let Some((first, count, by)) = window {
+        if let Some((mut first, mut count, mut by)) = window {
+            twin_at_view(&mut first, &mut count, &mut by);
             desc.Format = DXGI_FORMAT_R32_TYPELESS;
             desc.Anonymous.Buffer = D3D12_BUFFER_UAV {
                 FirstElement: first,
