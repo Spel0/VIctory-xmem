@@ -445,26 +445,52 @@ fn alone_mode(value: Option<&str>) -> u8 {
     }
 }
 
-/// The shaders of the title's ray-traced shadow and trace passes (1.0.2.1),
-/// by the first 16 hex digits of their hashes. They are the in-place
-/// dispatches whose records a later pass writes before the batch clamp runs.
-const RT_TRACE_SHADERS: [&str; 5] = [
-    "0873f80dd84a3c5c",
-    "e8c962358d862e3f",
-    "afeea48bbb9913ad",
-    "a1b20bc47e3c9597",
-    "17829ac71aab4e8d",
+/// The shadow and denoise compute programs of title 1.0.2.1 that run as
+/// in-place indirect dispatches, by the first 16 hex digits of their hashes.
+/// Their records a later pass writes before the batch clamp runs: cascade
+/// shadow-map renders, the ray-traced shadow traces and upsamples, the shadow
+/// mask's trace and denoise, the irradiance cache's shadow trace, and the
+/// paraboloid-shadow meshlet culls.
+const SHADOW_SHADERS: [&str; 28] = [
+    "0873f80dd84a3c5c", // sr_tracing:CS_RaytraceShadows_Mixed_22f3acbc
+    "0ea6fac38d096770", // shadowmask:CS_DenoiseShadowMaskLDSPacked_113e2add
+    "17829ac71aab4e8d", // rtdirectionalshadows:CS_RTDistantShadowTraceTemporalUpsample4X32_Tiled_d6296256
+    "191ecaed66eea3b1", // cascadeshadows_rendering:CS_ShadowRenderTiledCascades_9945271c
+    "1d44a723bdebbf27", // cascadeshadows_rendering:CS_ShadowRenderTiledMiscHairAlpha_9945271c
+    "20b78ee12ecdb57d", // cascadeshadows_rendering:CS_ShadowRenderTiledCascadesCBPPPC_9945271c
+    "240cb516c1af0bc3", // cascadeshadows_rendering:CS_ShadowRenderTiledMiscHair_9945271c
+    "31d703207b51549a", // cascadeshadows_rendering:CS_ShadowRenderTiledMiscAlpha_9945271c
+    "466ec41d3f9d24c0", // cascadeshadows_rendering:CS_ShadowRenderTiledMiscPPPC_9945271c
+    "559d9f0184e15fe3", // shadowmask:CS_TraceShadowRays_Checkerboard_c568be8a
+    "56f3bf2d9388e5a7", // cascadeshadows_rendering:CS_ShadowRenderTiledMiscCBPPPC_9945271c
+    "65de113e23fa4fdd", // cascadeshadows_rendering:CS_ShadowRenderTiledMisc_9945271c
+    "764ca63daec9c616", // meshlet_culling:CS_BatchCullMeshlets_ParaboloidShadows_445ed429
+    "804b342cb4b9d1e9", // cascadeshadows_rendering:CS_ShadowRenderTiledMiscCB_9945271c
+    "87bf9e3f2bf2f052", // meshlet_culling:CS_BatchCullPreSkinnedMeshlets_ParaboloidShadows_b589f3cd
+    "922e1d0ee1e19a85", // cascadeshadows_rendering:CS_ShadowRenderTiledCascadesAlphaCB_9945271c
+    "a1b20bc47e3c9597", // rtdirectionalshadows:CS_RTDistantShadowTrace32_Tiled_d6296256
+    "ab5455fc6abb804f", // cascadeshadows_rendering:CS_ShadowRenderTiledCascadesAlpha_9945271c
+    "abd7a22106898c66", // cascadeshadows_rendering:CS_ShadowRenderTiledMiscHairAlphaPPPC_9945271c
+    "afeea48bbb9913ad", // rtdirectionalshadows:CS_RTDistantShadowTraceLeakPlugTemporalUpsample4X32_Tiled_d6296256
+    "b4b0427232707598", // cascadeshadows_rendering:CS_ShadowRenderTiledMiscHairPPPC_9945271c
+    "be6ce5d849d51127", // cascadeshadows_rendering:CS_ShadowRenderTiledCascadesCB_9945271c
+    "ce79e9eba7ae0348", // cascadeshadows_rendering:CS_ShadowRenderTiledCascadesPPPC_9945271c
+    "d7db57731ada919b", // cascadeshadows_rendering:CS_ShadowRenderTiledCascadesAlphaPPPC_9945271c
+    "e8c962358d862e3f", // rtdirectionalshadows:CS_RTDistantShadowTraceLeakPlug32_Tiled_d6296256
+    "f133e35efed2a48a", // cascadeshadows_rendering:CS_ShadowRenderTiledCascadesAlphaCBPPPC_9945271c
+    "f607780aa8e502d0", // indirect_light_probes:CS_IrradianceCache_ShadowTrace_WithFar_ad5ad774
+    "fa0bd10a35bfef3c", // cascadeshadows_rendering:CS_ShadowRenderTiledMiscAlphaPPPC_9945271c
 ];
 
-fn is_rt_trace(hash: &str) -> bool {
-    RT_TRACE_SHADERS.contains(&hash)
+fn is_shadow(hash: &str) -> bool {
+    SHADOW_SHADERS.contains(&hash)
 }
 
 /// Whether `kind` is clamped alone under `mode`; PC kind 2 is a dispatch.
 fn alone_for(mode: u8, kind: u32, hash: Option<&str>) -> bool {
     mode == 2
         || (mode == 1 && kind == 2)
-        || (mode == 4 && kind == 2 && hash.is_some_and(is_rt_trace))
+        || (mode == 4 && kind == 2 && hash.is_some_and(is_shadow))
 }
 
 #[cfg(test)]
@@ -492,6 +518,7 @@ fn in_place_dispatches_are_clamped_alone_unless_asked_otherwise() {
     // `shadow` takes only the title's ray-traced shadow and trace dispatches.
     assert!(alone_for(4, 2, Some("a1b20bc47e3c9597")));
     assert!(alone_for(4, 2, Some("0873f80dd84a3c5c")));
+    assert!(alone_for(4, 2, Some("191ecaed66eea3b1")));
     assert!(!alone_for(4, 2, Some("0000000000000000")));
     assert!(!alone_for(4, 0, Some("a1b20bc47e3c9597")));
 }

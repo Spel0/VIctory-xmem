@@ -90,7 +90,7 @@ VICTORY_BVH_HARDWARE=
 # What to do when the shadow or culling pass that writes an in-place indirect
 # execution's triple-buffered records comes after the batch clamp (tree
 # shadows flickering every 3 or 4 frames): shadow clamps the title's
-# ray-traced shadow and trace dispatches alone; changed reopens the clamp only
+# shadow and denoise dispatches alone; changed reopens the clamp only
 # for an argument copy a shader wrote; dispatch clamps every dispatch alone
 # (more costly); all: every kind alone; 0: batch every kind again.
 # choices: shadow|changed|dispatch|all|0
